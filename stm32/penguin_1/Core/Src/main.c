@@ -58,6 +58,10 @@ uint16_t state =0;
 uint32_t blink =0;
 uint32_t v_raw =0;
 uint32_t v_show =0;
+int16_t light = 0;
+int16_t light_step = 10;
+int16_t angle = 0;
+int16_t angle_step = 1;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -102,11 +106,15 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM2_Init();
   MX_ADC1_Init();
+  MX_TIM3_Init();
+  MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
 
 	HAL_TIM_Base_Start_IT(&htim2);
 	HAL_ADC_Start(&hadc1);
-
+	HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); 
+	HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);
+	
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -174,10 +182,10 @@ int main(void)
 					}	
 					olddp=stabledp;
 				}
-				time=0;
-			}														//check state
 			
-			
+				time=0;							//check state
+			}
+	
 			if(state==0)
 			{
 				HAL_GPIO_WritePin(GPIOA,GPIO_PIN_5,LED_OFF);
@@ -199,7 +207,29 @@ int main(void)
 			
 			
 			v_raw=HAL_ADC_GetValue(&hadc1);
-			v_show=v_raw*3300/4095;
+			v_show=v_raw*3300/4095;			//3
+			
+			
+			
+			light+=light_step;
+			if(light==1000 || light==0)
+			{
+				light_step*=-1;
+			}
+			__HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1,light);
+			
+			angle+=angle_step;
+			if(angle>=180)
+			{
+				angle=180;
+				angle_step*=-1;
+			}
+			if(angle<=0)
+			{
+				angle=0;
+				angle_step*=-1;
+			}
+			__HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1,angle*11+500);
 			
 	  }
 		
@@ -232,7 +262,7 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.HSIState = RCC_HSI_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
-  RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL2;
+  RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
     Error_Handler();
@@ -247,7 +277,7 @@ void SystemClock_Config(void)
   RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
   RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
 
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_0) != HAL_OK)
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK)
   {
     Error_Handler();
   }
