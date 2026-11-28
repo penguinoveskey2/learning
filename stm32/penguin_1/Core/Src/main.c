@@ -44,7 +44,17 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-
+volatile uint32_t guagua=0;//now tick
+volatile uint32_t time=0;
+GPIO_PinState adianping=GPIO_PIN_SET;
+GPIO_PinState bdianping=GPIO_PIN_SET;
+GPIO_PinState stabledp=GPIO_PIN_SET;
+uint16_t count =0;
+#define LED_ON GPIO_PIN_SET
+#define LED_OFF GPIO_PIN_RESET
+GPIO_PinState olddp=1;
+uint16_t state =0;
+uint32_t blink =0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -55,7 +65,7 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-#define DEMO 3
+#define DEMO 4
 /* USER CODE END 0 */
 
 /**
@@ -89,19 +99,100 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
-	#if DEMO == 2
+
 	HAL_TIM_Base_Start_IT(&htim2);
-	#endif
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-		#if DEMO==1
-		HAL_GPIO_TogglePin(GPIOA,GPIO_PIN_5);
-		HAL_Delay(250);
-	#endif
+		static uint32_t gaga=0;//last tick
+		if(guagua-gaga>=1)
+		{
+			gaga=guagua;
+			bdianping=HAL_GPIO_ReadPin(GPIOA,GPIO_PIN_8);
+			if(bdianping==adianping)
+			{
+				count++;
+			}
+			else
+			{
+				count=0;
+				adianping=bdianping;
+			}
+			if(count>=3)
+			{
+				stabledp=bdianping;							//xiaodou
+			}
+			
+			
+			
+			if(stabledp==0&&olddp==1)
+			{
+				time=0;
+				olddp=stabledp;
+			}
+			if(stabledp==0&&olddp==0)
+			{
+				time++;
+			}
+			if(stabledp==1&&olddp==0)	
+			{
+				if(time<100)     //10*100
+				{
+					switch(state)
+					{case 0:
+							state=1;
+							break;
+					 case 1:
+							state=0;
+							break;
+					 case 2:
+							state=2;
+					}	
+					olddp=stabledp;
+				}
+				if(time>=100)
+				{
+				  switch(state)
+					{case 0:
+							state=2;
+							break;
+					 case 1:
+							state=2;
+							break;
+					 case 2:
+						  blink=0;
+							state=0;
+					}	
+					olddp=stabledp;
+				}
+				time=0;
+			}														//check state
+			
+			
+			if(state==0)
+			{
+				HAL_GPIO_WritePin(GPIOA,GPIO_PIN_5,LED_OFF);
+			}
+			if(state==1)
+			{
+				HAL_GPIO_WritePin(GPIOA,GPIO_PIN_5,LED_ON);
+			}
+			if(state==2)
+			{
+				blink++;
+				if(blink==10)
+				{
+					HAL_GPIO_TogglePin(GPIOA,GPIO_PIN_5);
+					blink=0;
+				}
+			}														//change state
+	  }
+		
+
 
     /* USER CODE END WHILE */
 
@@ -109,7 +200,7 @@ int main(void)
 	
   }
   /* USER CODE END 3 */
-}
+ }
 
 /**
   * @brief System Clock Configuration
@@ -151,6 +242,12 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+	void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim){
+		if(htim->Instance == TIM2)
+		{
+			guagua++;
+		}
+	}
 # if DEMO==2
 	void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
