@@ -20,7 +20,10 @@
 #include "main.h"
 #include "adc.h"
 #include "tim.h"
+#include "usart.h"
+#include "usb_device.h"
 #include "gpio.h"
+#include "CRCs.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -45,23 +48,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-volatile uint32_t guagua=0;//now tick
-volatile uint32_t time=0;
-GPIO_PinState adianping=GPIO_PIN_SET;
-GPIO_PinState bdianping=GPIO_PIN_SET;
-GPIO_PinState stabledp=GPIO_PIN_SET;
-uint16_t count =0;
-#define LED_ON GPIO_PIN_SET
-#define LED_OFF GPIO_PIN_RESET
-GPIO_PinState olddp=1;
-uint16_t state =0;
-uint32_t blink =0;
-uint32_t v_raw =0;
-uint32_t v_show =0;
-int16_t light = 0;
-int16_t light_step = 10;
-int16_t angle = 0;
-int16_t angle_step = 1;
+volatile uint32_t guagua = 0;   // 10ms tick
+uint8_t ppp;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -72,7 +60,7 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-#define DEMO 4
+
 /* USER CODE END 0 */
 
 /**
@@ -108,12 +96,13 @@ int main(void)
   MX_ADC1_Init();
   MX_TIM3_Init();
   MX_TIM4_Init();
+  MX_USART1_UART_Init();
+  MX_USB_DEVICE_Init();
   /* USER CODE BEGIN 2 */
 
 	HAL_TIM_Base_Start_IT(&htim2);
-	HAL_ADC_Start(&hadc1);
-	HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1); 
 	HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);
+	HAL_UART_Receive_IT(&huart1, &ppp, 1);
 	
   /* USER CODE END 2 */
 
@@ -121,120 +110,12 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-		static uint32_t gaga=0;//last tick
-		if(guagua-gaga>=1)
-		{
-			gaga=guagua;
-			bdianping=HAL_GPIO_ReadPin(GPIOA,GPIO_PIN_8);
-			if(bdianping==adianping)
-			{
-				count++;
-			}
-			else
-			{
-				count=0;
-				adianping=bdianping;
-			}
-			if(count>=3)
-			{
-				stabledp=bdianping;							//xiaodou
-			}
-			
-			
-			
-			if(stabledp==0&&olddp==1)
-			{
-				time=0;
-				olddp=stabledp;
-			}
-			if(stabledp==0&&olddp==0)
-			{
-				time++;
-			}
-			if(stabledp==1&&olddp==0)	
-			{
-				if(time<100)     //10*100
-				{
-					switch(state)
-					{case 0:
-							state=1;
-							break;
-					 case 1:
-							state=0;
-							break;
-					 case 2:
-							state=2;
-					}	
-					olddp=stabledp;
-				}
-				if(time>=100)
-				{
-				  switch(state)
-					{case 0:
-							state=2;
-							break;
-					 case 1:
-							state=2;
-							break;
-					 case 2:
-						  blink=0;
-							state=0;
-					}	
-					olddp=stabledp;
-				}
-			
-				time=0;							//check state
-			}
-	
-			if(state==0)
-			{
-				HAL_GPIO_WritePin(GPIOA,GPIO_PIN_5,LED_OFF);
-			}
-			if(state==1)
-			{
-				HAL_GPIO_WritePin(GPIOA,GPIO_PIN_5,LED_ON);
-			}
-			if(state==2)
-			{
-				blink++;
-				if(blink==10)
-				{
-					HAL_GPIO_TogglePin(GPIOA,GPIO_PIN_5);
-					blink=0;
-				}
-			}														//change state
-			
-			
-			
-			v_raw=HAL_ADC_GetValue(&hadc1);
-			v_show=v_raw*3300/4095;			//3
-			
-			
-			
-			light+=light_step;
-			if(light==1000 || light==0)
-			{
-				light_step*=-1;
-			}
-			__HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1,light);
-			
-			angle+=angle_step;
-			if(angle>=180)
-			{
-				angle=180;
-				angle_step*=-1;
-			}
-			if(angle<=0)
-			{
-				angle=0;
-				angle_step*=-1;
-			}
-			__HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1,angle*11+500);
-			
-	  }
-		
-
-
+    static uint32_t gaga = 0;
+    if (guagua - gaga >= 1)
+    {
+        gaga = guagua;
+ 
+    }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -281,8 +162,9 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
-  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_ADC;
+  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_ADC|RCC_PERIPHCLK_USB;
   PeriphClkInit.AdcClockSelection = RCC_ADCPCLK2_DIV6;
+  PeriphClkInit.UsbClockSelection = RCC_USBCLKSOURCE_PLL_DIV1_5;
   if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInit) != HAL_OK)
   {
     Error_Handler();
@@ -290,39 +172,56 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
-	void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim){
-		if(htim->Instance == TIM2)
-		{
-			guagua++;
-		}
-	}
-# if DEMO==2
-	void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-	if (htim->Instance == TIM2)
-	{
-		HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
-	}
-}
-#endif
-		
-
-# if DEMO==3
-void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
-{
-    uint32_t now=HAL_GetTick();
-    
-    if (GPIO_Pin==GPIO_PIN_0)
+    if (htim->Instance == TIM2)
     {
-        static uint32_t penguin=0;
-        if((now-penguin)>20)
-        {
-            penguin=now;
-            HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
-        }
+        guagua++;
     }
 }
-# endif
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+  static uint8_t step=0;
+	static uint8_t frame[3];
+	
+	if (huart->Instance == USART1)
+    {
+			if(step==0)
+				{
+					if(ppp==0xA5)
+					{
+						step++;
+						frame[0]=ppp;
+					}
+					else
+					{
+						step=0;
+					}
+				}
+			else if(step==1)
+			{
+				step++;
+				frame[1]=ppp;
+			}
+			else
+			{
+				step=0;
+				frame[2]=ppp;
+				if (CRC08_Calculate(frame, 2) == frame[2])
+				{
+					HAL_UART_Transmit(&huart1, frame, 3, 100);
+					uint8_t angle=frame[1];
+					if(angle>180)
+					{
+						angle=180;
+					}
+					__HAL_TIM_SET_COMPARE(&htim4,TIM_CHANNEL_1,500+angle*11);
+					
+				}
+			}
+			HAL_UART_Receive_IT(&huart1, &ppp, 1);
+    }
+}
 /* USER CODE END 4 */
 
 /**
